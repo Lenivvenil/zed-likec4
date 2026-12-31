@@ -1,88 +1,60 @@
-use std::{env, fs};
+//! The connection to Zed. Everything here calls into the editor, so it runs only as WebAssembly:
+//! tests/e2e covers it. What the extension decides is in the modules, which have unit tests.
+
+mod labels;
+mod server;
+
+use server::{Host, Server};
+use std::{env, fs, path::PathBuf};
 use zed_extension_api::{
     self as zed,
-    lsp::{Completion, CompletionKind, Symbol, SymbolKind},
+    lsp::{Completion, Symbol},
     serde_json,
     settings::LspSettings,
-    CodeLabel, CodeLabelSpan, Result,
+    CodeLabel, LanguageServerInstallationStatus, Result,
 };
 
-const PACKAGE_NAME: &str = "@likec4/lsp";
 const LANGUAGE_SERVER_ID: &str = "likec4-language-server";
 
-struct LikeC4Extension {
-    did_find_server: bool,
+struct Zed<'a> {
+    language_server_id: &'a zed::LanguageServerId,
 }
 
-impl LikeC4Extension {
-    fn server_exists(&self, path: &str) -> bool {
+impl Host for Zed<'_> {
+    fn os(&self) -> zed::Os {
+        zed::current_platform().0
+    }
+    fn is_file(&self, path: &str) -> bool {
         fs::metadata(path).is_ok_and(|stat| stat.is_file())
     }
-
-    fn server_script_path(&mut self, language_server_id: &zed::LanguageServerId) -> Result<String> {
-        let (os, _arch) = zed::current_platform();
-        let server_path = match os {
-            zed::Os::Mac | zed::Os::Linux => "node_modules/.bin/likec4-lsp".to_string(),
-            zed::Os::Windows => "node_modules/@likec4/lsp/bin/likec4-lsp.mjs".to_string(),
-        };
-
-        if self.did_find_server && self.server_exists(&server_path) {
-            return Ok(server_path);
-        }
-
-        zed::set_language_server_installation_status(
-            language_server_id,
-            &zed::LanguageServerInstallationStatus::CheckingForUpdate,
-        );
-
-        let latest_version = match zed::npm_package_latest_version(PACKAGE_NAME) {
-            Ok(version) => Some(version),
-            Err(_) if self.server_exists(&server_path) => None,
-            Err(err) => return Err(err),
-        };
-
-        let needs_install = if let Some(ref latest) = latest_version {
-            !self.server_exists(&server_path)
-                || zed::npm_package_installed_version(PACKAGE_NAME)
-                    .ok()
-                    .flatten()
-                    .is_none_or(|installed| installed != *latest)
-        } else {
-            false
-        };
-
-        if let (true, Some(ref latest)) = (needs_install, &latest_version) {
-            zed::set_language_server_installation_status(
-                language_server_id,
-                &zed::LanguageServerInstallationStatus::Downloading,
-            );
-
-            let result = zed::npm_install_package(PACKAGE_NAME, latest);
-            match result {
-                Ok(()) => {
-                    if !self.server_exists(&server_path) {
-                        Err(format!(
-                            "installed package '{PACKAGE_NAME}' did not contain expected path '{server_path}'",
-                        ))?;
-                    }
-                }
-                Err(error) => {
-                    if !self.server_exists(&server_path) {
-                        Err(error)?;
-                    }
-                }
-            }
-        }
-
-        self.did_find_server = true;
-        Ok(server_path)
+    fn directory(&self) -> Result<PathBuf> {
+        env::current_dir().map_err(|e| format!("failed to get current directory: {e}"))
     }
+    fn node(&self) -> Result<String> {
+        zed::node_binary_path()
+    }
+    fn latest_version(&self, package: &str) -> Result<String> {
+        zed::npm_package_latest_version(package)
+    }
+    fn installed_version(&self, package: &str) -> Result<Option<String>> {
+        zed::npm_package_installed_version(package)
+    }
+    fn install(&self, package: &str, version: &str) -> Result<()> {
+        zed::npm_install_package(package, version)
+    }
+    fn set_status(&self, status: LanguageServerInstallationStatus) {
+        zed::set_language_server_installation_status(self.language_server_id, &status);
+    }
+}
+
+struct LikeC4Extension {
+    server: Server,
 }
 
 impl zed::Extension for LikeC4Extension {
     fn new() -> Self {
         Self {
-            did_find_server: false,
+            server: Server::default(),
         }
     }
 
@@ -91,18 +63,7 @@ impl zed::Extension for LikeC4Extension {
         language_server_id: &zed::LanguageServerId,
         _worktree: &zed::Worktree,
     ) -> Result<zed::Command> {
-        let server_path = self.server_script_path(language_server_id)?;
-        let server_abs = env::current_dir()
-            .map_err(|e| format!("failed to get current directory: {e}"))?
-            .join(&server_path)
-            .to_string_lossy()
-            .to_string();
-
-        Ok(zed::Command {
-            command: zed::node_binary_path()?,
-            args: vec![server_abs, "--stdio".to_string()],
-            env: Default::default(),
-        })
+        self.server.command(&Zed { language_server_id })
     }
 
     fn language_server_initialization_options(
@@ -127,21 +88,7 @@ impl zed::Extension for LikeC4Extension {
         _language_server_id: &zed::LanguageServerId,
         completion: Completion,
     ) -> Option<CodeLabel> {
-        let label = completion.label.clone();
-        let highlight = match completion.kind? {
-            CompletionKind::Keyword => "keyword",
-            CompletionKind::Class => "type.class",
-            CompletionKind::Property => "property",
-            CompletionKind::EnumMember | CompletionKind::Value | CompletionKind::Constant => {
-                "constant"
-            }
-            _ => return None,
-        };
-        Some(CodeLabel {
-            code: label.clone(),
-            spans: vec![CodeLabelSpan::literal(label, Some(highlight.to_string()))],
-            filter_range: (0..completion.label.len()).into(),
-        })
+        labels::completion_label(completion)
     }
 
     fn label_for_symbol(
@@ -149,25 +96,11 @@ impl zed::Extension for LikeC4Extension {
         _language_server_id: &zed::LanguageServerId,
         symbol: Symbol,
     ) -> Option<CodeLabel> {
-        let name = symbol.name.clone();
-        let highlight = match symbol.kind {
-            SymbolKind::Class | SymbolKind::Struct => "type.class",
-            SymbolKind::Module | SymbolKind::Namespace => "keyword",
-            SymbolKind::Property | SymbolKind::Field => "property",
-            _ => {
-                return Some(CodeLabel {
-                    code: name.clone(),
-                    spans: vec![CodeLabelSpan::literal(name, None)],
-                    filter_range: (0..symbol.name.len()).into(),
-                })
-            }
-        };
-        Some(CodeLabel {
-            code: name.clone(),
-            spans: vec![CodeLabelSpan::literal(name, Some(highlight.to_string()))],
-            filter_range: (0..symbol.name.len()).into(),
-        })
+        Some(labels::symbol_label(symbol))
     }
 }
 
 zed::register_extension!(LikeC4Extension);
+
+#[cfg(test)]
+mod tests;
