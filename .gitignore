@@ -17,3 +17,6 @@ Cargo.lock
 
 # Claude Code
 .claude/
+
+# End-to-end test
+node_modules/

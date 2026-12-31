@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "End-to-end test of the extension, see run.js",
+  "scripts": { "test": "node run.js" },
+  "devDependencies": {
+    "@bytecodealliance/jco": "1.44.0",
+    "tree-sitter-cli": "0.25.10"
+  }
+}
