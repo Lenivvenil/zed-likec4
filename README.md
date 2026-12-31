@@ -48,9 +48,28 @@ You can pass custom settings to the LikeC4 language server through your Zed sett
 }
 ```
 
+## Diagram preview
+
+Start the LikeC4 dev server from the terminal panel and keep the browser next to Zed. The page reloads when you save a file.
+
+```bash
+npx likec4 start
+```
+
+To start it from the command palette with `task: spawn`, add this to `.zed/tasks.json` in your project:
+
+```json
+[
+  {
+    "label": "LikeC4 preview",
+    "command": "npx likec4 start"
+  }
+]
+```
+
 ## Limitations
 
-- **No diagram preview** — Zed does not currently support webview panels in extensions, so live diagram visualization is not available. Use the [LikeC4 CLI](https://likec4.dev/tooling/cli/) or the [VSCode extension](https://likec4.dev/tooling/vscode/) for diagram previews.
+- **No diagram preview inside Zed** — Zed does not support webview panels in extensions. Preview them in a browser instead, as described above.
 
 ## Development
 
