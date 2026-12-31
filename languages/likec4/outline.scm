@@ -24,6 +24,11 @@
   kind: (identifier) @context
   name: (identifier) @name) @item
 
+; shop = system
+(element_declaration
+  name: (identifier) @name
+  kind: (identifier) @context) @item
+
 (view_declaration
   "view" @context
   name: (identifier) @name) @item
@@ -35,6 +40,11 @@
 (deployment_node
   kind: (identifier) @context
   name: (identifier) @name) @item
+
+; vm1 = vm
+(deployment_node
+  name: (identifier) @name
+  kind: (identifier) @context) @item
 
 (likec4lib_block "likec4lib" @context @name) @item
 
