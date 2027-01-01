@@ -11,7 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * Turns the WebAssembly module into a component, as Zed does, and starts it.
  * `workDir` is the extension's own directory, the only one that it can see.
  */
-export async function loadExtension({ wasm, workDir, buildDir, settings }) {
+export async function loadExtension({ wasm, workDir, buildDir, settings, offline = false }) {
   const jco = (...args) => execFileSync(path.join(here, "node_modules/.bin/jco"), args, { stdio: ["ignore", "ignore", "inherit"] });
   const script = path.join(buildDir, "extension.js");
   if (!fs.existsSync(script)) {
@@ -27,7 +27,10 @@ export async function loadExtension({ wasm, workDir, buildDir, settings }) {
   const zed = {
     currentPlatform: () => [{ darwin: "mac", win32: "windows" }[process.platform] ?? "linux", process.arch === "arm64" ? "aarch64" : "x8664"],
     nodeBinaryPath: () => process.execPath,
-    npmPackageLatestVersion: (name) => npm("view", name, "version").trim(),
+    npmPackageLatestVersion: (name) => {
+      if (offline) throw "offline";
+      return npm("view", name, "version").trim();
+    },
     npmPackageInstalledVersion: (name) => {
       const manifest = path.join(workDir, "node_modules", name, "package.json");
       return fs.existsSync(manifest) ? JSON.parse(fs.readFileSync(manifest, "utf8")).version : undefined;

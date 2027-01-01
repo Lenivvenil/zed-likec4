@@ -18,6 +18,7 @@ struct FakeZed {
     installed: RefCell<Option<String>>,
     install: Result<()>,
     package_has_script: bool,
+    version_known: bool,
     log: RefCell<Vec<String>>,
 }
 
@@ -28,6 +29,7 @@ fn fake(latest: &str, installed: Option<&str>) -> FakeZed {
         installed: RefCell::new(installed.map(str::to_string)),
         install: Ok(()),
         package_has_script: true,
+        version_known: true,
         log: RefCell::default(),
     }
 }
@@ -58,7 +60,11 @@ impl Host for FakeZed {
     }
     fn installed_version(&self, package: &str) -> Result<Option<String>> {
         assert_eq!(package, "@likec4/lsp");
-        Ok(self.installed.borrow().clone())
+        Ok(self
+            .installed
+            .borrow()
+            .clone()
+            .filter(|_| self.version_known))
     }
     fn install(&self, package: &str, version: &str) -> Result<()> {
         self.log
@@ -109,6 +115,25 @@ fn windows_starts_the_module_because_bin_holds_a_cmd_file() {
         script(&mut Server::default(), &zed),
         Ok("/ext/node_modules/@likec4/lsp/bin/likec4-lsp.mjs".into())
     );
+}
+
+#[test]
+fn macos_starts_the_same_script_as_linux() {
+    let zed = FakeZed {
+        os: zed::Os::Mac,
+        ..fake("1.2.0", None)
+    };
+    assert_eq!(script(&mut Server::default(), &zed), Ok(SCRIPT.into()));
+}
+
+#[test]
+fn installs_again_when_the_installed_version_is_unknown() {
+    let zed = FakeZed {
+        version_known: false,
+        ..fake("1.2.0", Some("1.2.0"))
+    };
+    assert_eq!(script(&mut Server::default(), &zed), Ok(SCRIPT.into()));
+    assert!(zed.log().contains(&"install @likec4/lsp 1.2.0".to_string()));
 }
 
 #[test]
@@ -176,6 +201,14 @@ fn a_package_without_the_script_is_an_error() {
     };
     let error = script(&mut Server::default(), &zed).unwrap_err();
     assert!(error.contains("node_modules/.bin/likec4-lsp"), "{error}");
+
+    // Even if npm says that the latest version is there.
+    let zed = FakeZed {
+        package_has_script: false,
+        ..fake("1.2.0", Some("1.2.0"))
+    };
+    script(&mut Server::default(), &zed).unwrap_err();
+    assert!(zed.log().contains(&"install @likec4/lsp 1.2.0".to_string()));
 }
 
 /// The text and the highlight of a label, after a check that its ranges fit the text.

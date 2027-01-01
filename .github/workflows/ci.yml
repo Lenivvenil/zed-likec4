@@ -35,14 +35,14 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
-      # src/lib.rs calls into Zed, which exists only for WebAssembly. It has no branches, and the
-      # end-to-end test below checks that every function of Zed it uses was called.
+      # src/lib.rs calls into Zed, which exists only for WebAssembly. It has no branches. The
+      # end-to-end test below runs it and checks that every function of Zed it uses was called.
       - name: Unit tests, at least 80% of the lines
         run: cargo llvm-cov --ignore-filename-regex '/(lib|tests)\.rs$' --fail-under-lines 80
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24 # the language server declares 22.24 or newer
 
       - name: End-to-end test
         working-directory: tests/e2e

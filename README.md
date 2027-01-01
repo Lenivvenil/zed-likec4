@@ -75,7 +75,7 @@ To start it from the command palette with `task: spawn`, add this to `.zed/tasks
 
 ## Development
 
-You need [Rust](https://rustup.rs/) installed with rustup, and Node.js 22.24 or newer for the end-to-end test (the language server requires it).
+You need [Rust](https://rustup.rs/) installed with rustup, and Node.js 22.24 or newer for the end-to-end test (the language server declares it).
 
 ```bash
 rustup target add wasm32-wasip1
@@ -85,8 +85,10 @@ cargo build --release --target wasm32-wasip1
 ### Tests
 
 ```bash
-cargo test                                          # what the extension decides, with a fake Zed
-cd tests/e2e && npm ci && npm test                  # the built extension with the real language server
+cargo test                                          # the logic of the extension, with a fake Zed
+
+cargo build --release --target wasm32-wasip1        # the end-to-end test loads this build
+cd tests/e2e && npm ci && npm test                  # the extension with the real language server
 ```
 
 `src/lib.rs` only connects the extension to Zed and runs only as WebAssembly. The decisions are in `src/server.rs` and `src/labels.rs`, which have unit tests. Coverage of these two, with [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov):

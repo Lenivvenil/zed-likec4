@@ -64,6 +64,13 @@ async function languageServer() {
   assert.ok(!next.calls.names.includes("npmInstallPackage"));
   step("neither does a new session");
 
+  const offline = (workDir) => loadExtension({ wasm, workDir, buildDir: path.join(temp, "build"), settings, offline: true });
+  const installed = await offline(path.join(temp, "extension"));
+  assert.deepEqual(installed.extension.languageServerCommand(SERVER, installed.worktree), command);
+  const empty = await offline(dir("empty"));
+  assert.throws(() => empty.extension.languageServerCommand(SERVER, empty.worktree), /offline/);
+  step("offline the installed server starts, and without one the error is shown");
+
   assert.deepEqual(JSON.parse(extension.languageServerWorkspaceConfiguration(SERVER, worktree)), settings.settings);
   assert.deepEqual(JSON.parse(extension.languageServerInitializationOptions(SERVER, worktree)), settings.initialization_options);
   step("settings from Zed reach the server");
